@@ -1,0 +1,46 @@
+[project]
+name = "fas-service"
+version = "0.1.0"
+description = "Layanan modular face anti-spoofing (presentation attack detection) untuk alur eKYC"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "numpy>=2.0",
+  "opencv-python-headless>=4.10",
+  "onnxruntime==1.26.0",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "python-multipart>=0.0.9",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.0",
+  "pyyaml>=6",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27"]
+eval = ["pandas>=2.2", "pyarrow>=17", "scikit-learn>=1.5", "pillow>=10", "tqdm>=4", "matplotlib>=3.9"]
+train = ["torch==2.11.0", "torchvision", "timm>=1.0", "onnx>=1.16", "onnxscript"]
+
+[tool.uv]
+default-groups = ["dev", "eval", "train"]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fas_service"]
+
+[project.scripts]
+fas-service = "fas_service.api:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

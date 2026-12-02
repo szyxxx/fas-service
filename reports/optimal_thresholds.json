@@ -1,0 +1,52 @@
+{
+  "minifas_v2": {
+    "eer_threshold": 0.147309,
+    "eer_value": 0.283772,
+    "operational_threshold_bpcer5": 0.859546,
+    "apcer_at_bpcer5": 0.397104,
+    "bpcer_at_bpcer5": 0.049524,
+    "strict_threshold_bpcer1": 0.984398,
+    "apcer_at_bpcer1": 0.538201,
+    "bpcer_at_bpcer1": 0.009524
+  },
+  "minifas_v1se": {
+    "eer_threshold": 0.074016,
+    "eer_value": 0.265482,
+    "operational_threshold_bpcer5": 0.722172,
+    "apcer_at_bpcer5": 0.383857,
+    "bpcer_at_bpcer5": 0.049524,
+    "strict_threshold_bpcer1": 0.96762,
+    "apcer_at_bpcer1": 0.524646,
+    "bpcer_at_bpcer1": 0.009524
+  },
+  "minifas_ensemble": {
+    "eer_threshold": 0.158139,
+    "eer_value": 0.270636,
+    "operational_threshold_bpcer5": 0.661697,
+    "apcer_at_bpcer5": 0.367837,
+    "bpcer_at_bpcer5": 0.049524,
+    "strict_threshold_bpcer1": 0.942084,
+    "apcer_at_bpcer1": 0.497227,
+    "bpcer_at_bpcer1": 0.009524
+  },
+  "mn3": {
+    "eer_threshold": 0.952363,
+    "eer_value": 0.355068,
+    "operational_threshold_bpcer5": 0.998674,
+    "apcer_at_bpcer5": 0.762785,
+    "bpcer_at_bpcer5": 0.049524,
+    "strict_threshold_bpcer1": 0.999656,
+    "apcer_at_bpcer1": 0.957794,
+    "bpcer_at_bpcer1": 0.009524
+  },
+  "ensemble_all": {
+    "eer_threshold": 0.357855,
+    "eer_value": 0.270481,
+    "operational_threshold_bpcer5": 0.670187,
+    "apcer_at_bpcer5": 0.375231,
+    "bpcer_at_bpcer5": 0.049524,
+    "strict_threshold_bpcer1": 0.874532,
+    "apcer_at_bpcer1": 0.492606,
+    "bpcer_at_bpcer1": 0.009524
+  }
+}
