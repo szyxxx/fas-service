@@ -89,6 +89,49 @@ All parameters, Platt calibration constants, stacking weights, candidate selecti
 
 ---
 
+## Visual Diagnostics & Real Inference Showcase
+
+Unlike black-box liveness scripts that emit only a raw probability, `fas-service` exposes full geometric, quality, per-model, and attack-class telemetry at every stage of the pipeline.
+
+### 1. Verbose Pipeline Anatomy (Landmarks, Multi-Scale Crops & Calibration)
+
+![Verbose Pipeline Anatomy](reports/figures/visual_pipeline_anatomy.png)
+
+Each image goes through four transparent, inspectable stages (reproducible via `uv run python scripts/generate_visual_showcase.py`):
+
+1. **5-Point Landmark & Quality Telemetry**: YuNet extracts the face box plus 5 facial landmarks (`right eye`, `left eye`, `nose`, `right mouth`, `left mouth`) used to compute in-plane **roll** (`roll_deg`) and horizontal **yaw** (`yaw_ratio`), alongside minimum face side, Laplacian blur sharpness, grayscale brightness, and `n_faces` count.
+2. **Concentric Multi-Scale Spatial Context**: Instead of relying on a single crop scale, `hybrid_ens` inspects **`1.5x`** (micro-texture on facial skin), **`2.5x`** (head contour & mask boundaries), and **`4.0x`** (screen bezels & paper edges).
+3. **Zero-Skew Cropping**: `ConvNeXt-Tiny` and `DINOv2-Small` receive `224×224` RGB crops via unified `context_crop()`, while `MiniFASNet V1SE` uses its native `80×80` BGR crop.
+4. **Calibrated Logit-Stacking & Attack Telemetry**: Look at Row 2 (`3D Mask Attack`): `MiniFASNet V1SE` alone (`p=0.106`) and the legacy baseline (`p=0.010`) are completely fooled, whereas `ConvNeXt 1.5x` (`0.961`) and `DINOv2 2.5x` (`0.989`) flag the mask decisively—raising `hybrid_ens` to **`p=0.963` (`SPOOF`)** while the auxiliary head identifies **`mask3d: 92.2%`**.
+
+### 2. Real Untouched Test Gallery: Legacy Baseline vs. `hybrid_ens` + Quality Gate
+
+![Real Inference Comparison: Legacy vs hybrid_ens](reports/figures/visual_before_after_cases.png)
+
+- **Case 1 (Bona Fide Live)**: Legacy stalls in `UNCERTAIN` (`p=0.181`, false retry); `hybrid_ens` passes cleanly as **`LIVE`** (`p=0.031`, `live: 96%`).
+- **Case 2 (Zero-Shot Paper Mask on Unseen Mobile)**: Legacy accepts as `LIVE` (`p=0.131`); `hybrid_ens` catches it (**`SPOOF`, `p=0.930`**) despite zero paper-mask samples in training.
+- **Cases 3 & 4 (3D Mask & Mannequin)**: Legacy fails completely (`p=0.010` / `0.002` → `LIVE`); `hybrid_ens` catches both at **`p=0.963`** and **`p=0.982`** (`mask3d` top class `92%` / `87%`).
+- **Case 5 (Print Cutout)**: Legacy misses as `UNCERTAIN` (`p=0.185`); `hybrid_ens` rejects at **`p=0.996`** (`print_cut: 87%`).
+- **Case 6 (Multi-Face Attack)**: Legacy scores only the largest face box and ignores the second face; `fas-service` detects `n_faces=2` and blocks via **Quality Gate** (`UNCERTAIN`, `reasons=['multi_face']`).
+
+---
+
+## Comparison With Other FAS Approaches & Baselines
+
+| Dimension | Silent-Face (`MiniFASNet V1SE/V2`) | OpenVINO `anti-spoof-mn3` | Legacy Uncalibrated Ensemble | Typical Single-Backbone ViT / DINOv2 | **`fas-service` (`hybrid_ens`, Ours)** |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Architecture & Scale** | Single CNN family (`2.7x` / `4.0x` @ 80px) | Single MobileNetV3 (`1.0x` @ 128px) | Raw probability avg (`V2 + V1SE + MN3`) | Single ViT/DINOv2 @ 1 scale | **3-family multi-scale** (`ConvNeXt 1.5x` + `DINOv2 2.5x` + `V1SE 4.0x`) |
+| **Paper Mask APCER** *(test @ EER)* | `86.7%–87.2%` *(old)* | `54.5%` *(old)* | `79.5%` | Often fails bezel/print edges | **`2.9%` frame / `2.0%` video** *(zero-shot)* |
+| **3D / Mannequin APCER** *(test @ EER)* | `61.3%–80.7%` *(old)* | `56.3%` *(old)* | `60.2%` | Strong geometry, weaker fine print/moiré | **`18.8%` frame / `8.9%` video** |
+| **Unseen Mobile/Webcam AUC** | `~0.66–0.70` | `~0.60–0.65` | `0.6817` | Variable without DG losses | **`0.7726` frame / `0.7872` video** |
+| **Calibration & Thresholding** | Uncalibrated softmax (`EER thr 0.074`) | Uncalibrated (`EER thr 0.952`) | Uncalibrated weighted sum | Raw sigmoid (`0.5` cutoff) | **Dev Platt + L2 logit stacking**; separate frame & video modes |
+| **Train / Serve Crop Parity** | Original repo shift-crop | Original repo crop | Mismatched across models | Often mismatched during export | **Unified `context_crop()`** (`< 2.9e-5` ORT parity) |
+| **Landmarks & Quality Gate** | None | None | None | Rarely integrated | **Built-in 5-pt roll/yaw, blur, brightness, size & multi-face gate** |
+| **Video / Temporal Defense** | Single frame only | Single frame only | Single frame only | Usually single frame | **Batched `trimmed_mean` pooling + motion/frame-diff stats** |
+| **Production Fail-Closed API** | Research script only | Model weights only | Partial-model fallback (`fake SPOOF`) | PyTorch GPU required | **CPU ONNX (~56 ms/fr batched), HTTP 503 fail-closed, `X-API-Key`, pixel/RAM caps** |
+
+---
+
 ## Honest Production Readiness & Deployment Guidance
 
 `fas-service` is ready for **staging, shadow-mode rollout, and pilot eKYC deployments**, with three essential operational caveats before hard-blocking live financial traffic:
@@ -307,7 +350,8 @@ fas-service/
 │   ├── train.py                         # Multi-task + Patch + SSDG-SupCon + MixStyle/LoRA trainer
 │   ├── export_onnx.py                   # LoRA merge + dynamic-batch ONNX exporter & parity verifier
 │   ├── calibrate_ensemble.py            # Dev-only Platt + logit stacker + untouched test evaluator
-│   └── generate_readme_charts.py        # Benchmark figure generator
+│   ├── generate_readme_charts.py        # Benchmark figure generator
+│   └── generate_visual_showcase.py      # Landmark, multi-scale & Before/After showcase generator
 ├── tests/                               # 45 automated unit & integration tests
 │   ├── conftest.py
 │   ├── test_pipeline.py
