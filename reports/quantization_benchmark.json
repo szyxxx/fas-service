@@ -1,0 +1,174 @@
+{
+  "dataset_split": "dev",
+  "n_frames": 500,
+  "n_bonafide": 250,
+  "n_attack": 250,
+  "frames_per_group": 100,
+  "groups": [
+    "celeba",
+    "casia",
+    "lcc",
+    "secondlife",
+    "ponsel"
+  ],
+  "seed": 42,
+  "operating_threshold": 0.3921,
+  "variants": {
+    "fp32": {
+      "total_tuned_size_mb": 198.06,
+      "convnext_tiny_s15": {
+        "file": "fas_convnext_tiny_s15.onnx",
+        "size_mb": 111.4,
+        "latency_cpu": {
+          "b1_median_ms": 76.35,
+          "b1_p90_ms": 95.15,
+          "b1_ms_per_img": 76.35,
+          "b8_median_ms": 412.88,
+          "b8_p90_ms": 446.72,
+          "b8_ms_per_img": 51.61
+        },
+        "metrics": {
+          "auc": 0.954848,
+          "eer": 0.132,
+          "bpcer_at_apcer5": 0.308,
+          "bpcer_at_apcer1": 0.524,
+          "mean_abs_dp": 0.0,
+          "max_abs_dp": 0.0
+        }
+      },
+      "dinov2_s_s25": {
+        "file": "fas_dinov2_s_s25.onnx",
+        "size_mb": 86.66,
+        "latency_cpu": {
+          "b1_median_ms": 68.75,
+          "b1_p90_ms": 82.55,
+          "b1_ms_per_img": 68.75,
+          "b8_median_ms": 529.37,
+          "b8_p90_ms": 588.57,
+          "b8_ms_per_img": 66.17
+        },
+        "metrics": {
+          "auc": 0.985696,
+          "eer": 0.056,
+          "bpcer_at_apcer5": 0.08,
+          "bpcer_at_apcer1": 0.188,
+          "mean_abs_dp": 0.0,
+          "max_abs_dp": 0.0
+        }
+      },
+      "hybrid_ens": {
+        "auc": 0.986544,
+        "eer": 0.044,
+        "bpcer_at_apcer5": 0.044,
+        "bpcer_at_apcer1": 0.156,
+        "mean_abs_dp": 0.0,
+        "max_abs_dp": 0.0,
+        "verdict_flip_rate_at_0.3921": 0.0
+      }
+    },
+    "fp16": {
+      "total_tuned_size_mb": 99.41,
+      "convnext_tiny_s15": {
+        "file": "fas_convnext_tiny_s15_fp16.onnx",
+        "size_mb": 55.87,
+        "latency_cpu": {
+          "b1_median_ms": 72.45,
+          "b1_p90_ms": 89.55,
+          "b1_ms_per_img": 72.45,
+          "b8_median_ms": 394.02,
+          "b8_p90_ms": 441.63,
+          "b8_ms_per_img": 49.25
+        },
+        "metrics": {
+          "auc": 0.954864,
+          "eer": 0.132,
+          "bpcer_at_apcer5": 0.308,
+          "bpcer_at_apcer1": 0.524,
+          "mean_abs_dp": 3.6e-05,
+          "max_abs_dp": 0.001031
+        }
+      },
+      "dinov2_s_s25": {
+        "file": "fas_dinov2_s_s25_fp16.onnx",
+        "size_mb": 43.54,
+        "latency_cpu": {
+          "b1_median_ms": 67.6,
+          "b1_p90_ms": 83.87,
+          "b1_ms_per_img": 67.6,
+          "b8_median_ms": 521.55,
+          "b8_p90_ms": 610.7,
+          "b8_ms_per_img": 65.19
+        },
+        "metrics": {
+          "auc": 0.98568,
+          "eer": 0.056,
+          "bpcer_at_apcer5": 0.08,
+          "bpcer_at_apcer1": 0.188,
+          "mean_abs_dp": 6.8e-05,
+          "max_abs_dp": 0.002271
+        }
+      },
+      "hybrid_ens": {
+        "auc": 0.986544,
+        "eer": 0.044,
+        "bpcer_at_apcer5": 0.044,
+        "bpcer_at_apcer1": 0.156,
+        "mean_abs_dp": 4.8e-05,
+        "max_abs_dp": 0.001603,
+        "verdict_flip_rate_at_0.3921": 0.0
+      }
+    },
+    "int8": {
+      "total_tuned_size_mb": 57.23,
+      "convnext_tiny_s15": {
+        "file": "fas_convnext_tiny_s15_int8.onnx",
+        "size_mb": 33.99,
+        "latency_cpu": {
+          "b1_median_ms": 46.87,
+          "b1_p90_ms": 65.32,
+          "b1_ms_per_img": 46.87,
+          "b8_median_ms": 236.71,
+          "b8_p90_ms": 282.05,
+          "b8_ms_per_img": 29.59
+        },
+        "metrics": {
+          "auc": 0.95432,
+          "eer": 0.132,
+          "bpcer_at_apcer5": 0.308,
+          "bpcer_at_apcer1": 0.532,
+          "mean_abs_dp": 0.003365,
+          "max_abs_dp": 0.064231
+        }
+      },
+      "dinov2_s_s25": {
+        "file": "fas_dinov2_s_s25_int8.onnx",
+        "size_mb": 23.24,
+        "latency_cpu": {
+          "b1_median_ms": 30.98,
+          "b1_p90_ms": 35.26,
+          "b1_ms_per_img": 30.98,
+          "b8_median_ms": 243.0,
+          "b8_p90_ms": 337.66,
+          "b8_ms_per_img": 30.37
+        },
+        "metrics": {
+          "auc": 0.98472,
+          "eer": 0.064,
+          "bpcer_at_apcer5": 0.084,
+          "bpcer_at_apcer1": 0.256,
+          "mean_abs_dp": 0.010551,
+          "max_abs_dp": 0.378585
+        }
+      },
+      "hybrid_ens": {
+        "auc": 0.98544,
+        "eer": 0.048,
+        "bpcer_at_apcer5": 0.048,
+        "bpcer_at_apcer1": 0.208,
+        "mean_abs_dp": 0.008097,
+        "max_abs_dp": 0.263722,
+        "verdict_flip_rate_at_0.3921": 0.008
+      }
+    }
+  }
+}

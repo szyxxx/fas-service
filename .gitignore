@@ -15,9 +15,8 @@ logs/
 reports/runs/
 reports/pdf_preview/
 
-# Large fine-tuned ONNX weights (distributed via GitHub Releases v1.0.0)
-models/fas_convnext_tiny_s15.onnx
-models/fas_dinov2_s_s25.onnx
+# Large fine-tuned ONNX weights (FP32/FP16/INT8 distributed via GitHub Releases v1.0.0)
+models/fas_*.onnx
 
 # Local environment & OS files
 .env

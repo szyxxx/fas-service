@@ -147,7 +147,7 @@ Each image goes through four transparent, inspectable stages (reproducible via `
 
 ### 1. Install Dependencies & Fetch Fine-Tuned Weights
 
-Lightweight baselines (`face_detection_yunet_2023mar.onnx`, `MiniFASNetV1SE`, `MiniFASNetV2`, `anti-spoof-mn3`) are included in `models/`. The two large fine-tuned FP32 ONNX weights (`fas_convnext_tiny_s15.onnx` at 107 MB and `fas_dinov2_s_s25.onnx` at 83 MB) are distributed via **GitHub Releases (`v1.0.0`)** with SHA-256 verification:
+Lightweight baselines (`face_detection_yunet_2023mar.onnx`, `MiniFASNetV1SE`, `MiniFASNetV2`, `anti-spoof-mn3`) are included in `models/`. The two fine-tuned ensemble models are distributed via **GitHub Releases (`v1.0.0`)** with SHA-256 verification in **FP32** (`111.40 MB` + `86.66 MB`), **FP16** (`55.87 MB` + `43.54 MB`), and **INT8** (`33.99 MB` + `23.24 MB`) precisions:
 
 ```bash
 git clone https://github.com/szyxxx/fas-service.git
@@ -158,10 +158,42 @@ uv sync
 
 # Download and verify fine-tuned ONNX models from Release v1.0.0
 # (Uses authenticated `gh` CLI automatically for private repos, or GITHUB_TOKEN env var)
-uv run python scripts/download_models.py
+uv run python scripts/download_models.py                 # default FP32 (198.06 MB)
+uv run python scripts/download_models.py --precision fp16  # 50% smaller (99.41 MB), lossless accuracy
+uv run python scripts/download_models.py --precision int8  # 71% smaller (57.23 MB), ~2x faster CPU
+uv run python scripts/download_models.py --precision all   # fetch & verify all 6 ONNX variants
 
-# Run full automated test suite (45 tests: pipeline, quality gate, video, API, auth, config)
+# Run full automated test suite (46 tests: pipeline, quality gate, video, API, auth, config, quantized ONNX)
 uv run pytest tests/ -v
+```
+
+### Model Precision Variants (FP32 / FP16 / INT8)
+
+Measured on a **500-frame stratified `dev` benchmark** (`100` frames/group across `celeba`, `casia`, `lcc`, `secondlife`, and `ponsel`, `seed=42`, ONNX Runtime `CPUExecutionProvider`; see [reports/quantization_benchmark.json](reports/quantization_benchmark.json)):
+
+| Precision | ConvNeXt / DINOv2 / Total | CPU Latency B=1 (`ms`) | CPU Latency B=8 (`ms/img`) | `hybrid_ens` Dev AUC (`ΔAUC`) | Dev EER | `mean\|Δp\|` | Flip `@0.3921` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **FP32** (default) | `111.40` + `86.66` = **`198.06 MB`** | `76.4` + `68.8` | `51.6` + `66.2` | `0.9865` (`+0.0000`) | `4.40%` | `0.0000` | `0.0%` |
+| **FP16** (balanced) | `55.87` + `43.54` = **`99.41 MB`** (`-49.8%`) | `72.5` + `67.6` | `49.3` + `65.2` | `0.9865` (`+0.0000`) | `4.40%` | `0.00005` | `0.0%` |
+| **INT8** (CPU / compact) | `33.99` + `23.24` = **`57.23 MB`** (`-71.1%`) | `46.9` + `31.0` | `29.6` + `30.4` | `0.9854` (`-0.0011`) | `4.80%` | `0.0081` | `0.8%` |
+
+- **How quantization is built**: FP16 stores `>=2D` weight tensors in IEEE FP16 with prepended `Cast->FP32` nodes so every CPU/GPU ONNX Runtime execution provider runs cleanly with zero verdict flips. INT8 applies ONNX Runtime per-channel dynamic `QInt8` quantization to `MatMul` and `Gemm` layers, deliberately skipping depthwise/stem `ConvInteger` kernels that degrade CPU latency.
+- **Drop-in `config.yaml` swap**: Existing Platt calibration (`temperature`, `bias`) and stacking weights remain compatible without recalibration—simply point `path:` to `_fp16.onnx` or `_int8.onnx`:
+
+```yaml
+ensemble:
+  models:
+    fas_convnext_tiny_s15:
+      path: models/fas_convnext_tiny_s15_fp16.onnx  # or _int8.onnx
+    fas_dinov2_s_s25:
+      path: models/fas_dinov2_s_s25_fp16.onnx       # or _int8.onnx
+```
+
+To regenerate all three precision variants locally from checkpoints:
+
+```bash
+uv run python scripts/export_onnx.py reports/runs/fas_convnext_tiny_s15/best.pt models/fas_convnext_tiny_s15.onnx --precision all
+uv run python scripts/export_onnx.py reports/runs/fas_dinov2_s_s25/best.pt models/fas_dinov2_s_s25.onnx --precision all
 ```
 
 ### 2. Start the REST API Microservice
@@ -344,15 +376,15 @@ fas-service/
 │   ├── pipeline.py                      # FASPipeline orchestration, logit stacking, video pooling
 │   └── schemas.py                       # Request/response & quality schemas
 ├── scripts/
-│   ├── download_models.py               # Fetches & SHA-256 verifies Release v1.0.0 ONNX weights
+│   ├── download_models.py               # Fetches & SHA-256 verifies Release v1.0.0 ONNX weights (FP32/FP16/INT8)
 │   ├── prep_data.py                     # Unified dataset preprocessor & face crop cache
 │   ├── build_index.py                   # Leak-free subject-disjoint split builder
 │   ├── train.py                         # Multi-task + Patch + SSDG-SupCon + MixStyle/LoRA trainer
-│   ├── export_onnx.py                   # LoRA merge + dynamic-batch ONNX exporter & parity verifier
+│   ├── export_onnx.py                   # LoRA merge + dynamic-batch ONNX exporter (FP32/FP16/INT8) & parity verifier
 │   ├── calibrate_ensemble.py            # Dev-only Platt + logit stacker + untouched test evaluator
 │   ├── generate_readme_charts.py        # Benchmark figure generator
 │   └── generate_visual_showcase.py      # Landmark, multi-scale & Before/After showcase generator
-├── tests/                               # 45 automated unit & integration tests
+├── tests/                               # 46 automated unit & integration tests
 │   ├── conftest.py
 │   ├── test_pipeline.py
 │   └── test_api.py
@@ -361,6 +393,7 @@ fas-service/
     ├── optimized_results.md             # Full Before-vs-After benchmark report
     ├── calibration.json                 # Fitted Platt parameters, weights & operating points
     ├── optimized_eval.json              # Detailed JSON evaluation across all subsets & attacks
+    ├── quantization_benchmark.json      # 500-frame dev FP32 vs FP16 vs INT8 size, latency & accuracy benchmark
     ├── baseline_* / ensemble_search.json
     └── figures/                         # Benchmark & architecture visuals
 ```

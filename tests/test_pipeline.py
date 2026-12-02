@@ -523,3 +523,39 @@ def test_fallback_video_decoder_bounded(pipeline, monkeypatch):
 
     monkeypatch.setattr(cv2, "VideoCapture", Short)
     assert [idx(f) for f in pipeline._read_video_frames(b"x", 8)] == [0, 1, 2, 3, 4]
+
+
+def test_quantized_onnx_variants_if_present():
+    models_dir = ROOT / "models"
+    specs = [("fas_convnext_tiny_s15", 1.5), ("fas_dinov2_s_s25", 2.5)]
+    present = [
+        (stem, scale, suffix)
+        for stem, scale in specs
+        for suffix in ("fp16", "int8")
+        if (models_dir / f"{stem}_{suffix}.onnx").exists()
+    ]
+    if not present:
+        pytest.skip("Quantized ONNX variants not present locally")
+
+    rng = np.random.default_rng(7)
+    img = rng.integers(0, 256, size=(256, 256, 3), dtype=np.uint8)
+    bbox = (64.0, 64.0, 128.0, 128.0)
+
+    fp32_cache: dict[str, float] = {}
+    for stem, scale in specs:
+        fp32_path = models_dir / f"{stem}.onnx"
+        if fp32_path.exists():
+            pad_fp32 = TimmONNX(fp32_path, scale=scale, input_size=224, device="cpu")
+            fp32_cache[stem], _, _ = pad_fp32.predict_detail(img, bbox)
+
+    for stem, scale, suffix in present:
+        q_path = models_dir / f"{stem}_{suffix}.onnx"
+        pad_q = TimmONNX(q_path, scale=scale, input_size=224, device="cpu")
+        p_spoof, raw_logit, att = pad_q.predict_detail(img, bbox)
+        assert np.isfinite(p_spoof) and 0.0 <= p_spoof <= 1.0
+        assert np.isfinite(raw_logit)
+        assert att is not None and list(att.keys()) == ATTACK_CLASSES
+        assert sum(att.values()) == pytest.approx(1.0, abs=1e-4)
+        if stem in fp32_cache:
+            tol = 1e-2 if suffix == "fp16" else 0.25
+            assert abs(p_spoof - fp32_cache[stem]) < tol

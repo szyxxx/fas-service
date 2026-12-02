@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Download and verify pre-trained fine-tuned ONNX models from GitHub Releases.
+"""Download and SHA-256 verify fine-tuned ONNX weights from GitHub Releases.
 
 Usage:
     uv run python scripts/download_models.py
+    uv run python scripts/download_models.py --precision fp16
+    uv run python scripts/download_models.py --precision int8
+    uv run python scripts/download_models.py --precision all
     uv run python scripts/download_models.py --force
 """
 from __future__ import annotations
@@ -22,17 +25,30 @@ REPO = "szyxxx/fas-service"
 TAG = "v1.0.0"
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 
-MODELS: dict[str, str] = {
-    "fas_convnext_tiny_s15.onnx": "fc55ccd1921a1a5d43010cac127ae4396750884b6123cc2b0c80e88ddb51d2d6",
-    "fas_dinov2_s_s25.onnx": "574188076409b1c194513788db742f601f96e5029f62b1516573b133bfcad44e",
+MODEL_VARIANTS: dict[str, dict[str, str]] = {
+    "fp32": {
+        "fas_convnext_tiny_s15.onnx": "fc55ccd1921a1a5d43010cac127ae4396750884b6123cc2b0c80e88ddb51d2d6",
+        "fas_dinov2_s_s25.onnx": "574188076409b1c194513788db742f601f96e5029f62b1516573b133bfcad44e",
+    },
+    "fp16": {
+        "fas_convnext_tiny_s15_fp16.onnx": "876018ca67559659db64dcf824176f32267c69a485f4395a22ac28a76c26e124",
+        "fas_dinov2_s_s25_fp16.onnx": "0fb9e20b0553760bce73ddc7f7fe4131308aec139f38f923217672f1d27c50b1",
+    },
+    "int8": {
+        "fas_convnext_tiny_s15_int8.onnx": "69389365db178ef6b4d307a27085f332a066cd6b7d88b4db406f8c12ba4f6141",
+        "fas_dinov2_s_s25_int8.onnx": "b6c84af8e76a962dfd869aaa19a26b8710c451df2e7c2b96d841aa69521db763",
+    },
 }
+
+# Backwards-compatible mapping for default FP32 models
+MODELS: dict[str, str] = MODEL_VARIANTS["fp32"]
 
 
 def sha256_file(path: Path) -> str:
     """Compute hex SHA-256 digest of a file in chunks."""
     h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
 
@@ -41,8 +57,11 @@ def _download_with_gh(repo: str, tag: str, filename: str, dest_dir: Path) -> boo
     gh = shutil.which("gh")
     if not gh:
         return False
-    cmd = [gh, "release", "download", tag, "-R", repo, "-p", filename, "-D", str(dest_dir), "--clobber"]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(
+        [gh, "release", "download", tag, "-R", repo, "-p", filename, "-D", str(dest_dir), "--clobber"],
+        capture_output=True,
+        text=True,
+    )
     if res.returncode == 0 and (dest_dir / filename).exists():
         return True
     print(f"  [gh] fallback triggered ({res.stderr.strip() or f'exit {res.returncode}'})", file=sys.stderr)
@@ -74,47 +93,76 @@ def _download_with_urllib(repo: str, tag: str, filename: str, dest_path: Path) -
     dl_headers = {**headers, "Accept": "application/octet-stream"} if token else headers
     tmp_path = dest_path.with_suffix(dest_path.suffix + ".part")
     dl_req = urllib.request.Request(dl_url, headers=dl_headers)
-    with urllib.request.urlopen(dl_req, timeout=300) as resp, open(tmp_path, "wb") as out:
-        shutil.copyfileobj(resp, out, length=1024 * 1024)
-    tmp_path.replace(dest_path)
+    try:
+        with urllib.request.urlopen(dl_req, timeout=300) as resp, tmp_path.open("wb") as out:
+            shutil.copyfileobj(resp, out, length=1 << 20)
+        tmp_path.replace(dest_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
-def ensure_models(repo: str, tag: str, models_dir: Path, force: bool = False) -> None:
+def _selected_models(precision: str) -> dict[str, str]:
+    if precision == "all":
+        merged: dict[str, str] = {}
+        for variant in ("fp32", "fp16", "int8"):
+            merged.update(MODEL_VARIANTS[variant])
+        return merged
+    if precision not in MODEL_VARIANTS:
+        raise ValueError(f"Unsupported precision {precision!r}; expected one of fp32, fp16, int8, all")
+    return dict(MODEL_VARIANTS[precision])
+
+
+def ensure_models(
+    repo: str = REPO,
+    tag: str = TAG,
+    models_dir: Path = MODELS_DIR,
+    force: bool = False,
+    precision: str = "fp32",
+) -> list[Path]:
     models_dir.mkdir(parents=True, exist_ok=True)
-    for filename, expected_sha in MODELS.items():
-        target = models_dir / filename
-        if target.exists() and not force:
-            actual = sha256_file(target)
+    targets = _selected_models(precision)
+    resolved: list[Path] = []
+
+    for filename, expected_sha in targets.items():
+        dest = models_dir / filename
+        if dest.exists() and not force:
+            actual = sha256_file(dest)
             if actual == expected_sha:
-                print(f"[OK] {filename} already present (SHA-256 verified)")
+                print(f"[OK] {dest.name} ({dest.stat().st_size / 1e6:.2f} MB) sha256={actual[:16]}...")
+                resolved.append(dest)
                 continue
-            print(f"[WARN] {filename} checksum mismatch ({actual[:12]} != {expected_sha[:12]}), re-downloading...")
+            print(f"[MISMATCH] {dest.name}: expected {expected_sha[:16]}..., got {actual[:16]}... -> re-downloading")
 
         print(f"[GET] Downloading {filename} from {repo}@{tag}...")
         if not _download_with_gh(repo, tag, filename, models_dir):
-            _download_with_urllib(repo, tag, filename, target)
+            _download_with_urllib(repo, tag, filename, dest)
 
-        if not target.exists():
-            raise RuntimeError(f"Download finished but {target} is missing")
-        actual = sha256_file(target)
+        if not dest.exists():
+            raise RuntimeError(f"Download finished but {dest} is missing")
+        actual = sha256_file(dest)
         if actual != expected_sha:
-            target.unlink(missing_ok=True)
+            dest.unlink(missing_ok=True)
             raise RuntimeError(
-                f"SHA-256 mismatch for {filename}: got {actual}, expected {expected_sha}"
+                f"SHA-256 verification failed for {filename}: expected {expected_sha}, got {actual}"
             )
-        print(f"[OK] {filename} downloaded and verified ({actual[:12]}...)")
+        print(f"[VERIFIED] {dest.name} ({dest.stat().st_size / 1e6:.2f} MB) sha256={actual[:16]}...")
+        resolved.append(dest)
+
+    return resolved
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Download fine-tuned FAS ONNX models from GitHub Releases.")
     ap.add_argument("--repo", default=REPO, help=f"GitHub repo (default: {REPO})")
     ap.add_argument("--tag", default=TAG, help=f"Release tag (default: {TAG})")
-    ap.add_argument("--dir", type=Path, default=MODELS_DIR, help=f"Target models dir (default: {MODELS_DIR})")
+    ap.add_argument("--dir", "--models-dir", dest="dir", type=Path, default=MODELS_DIR, help=f"Target models dir (default: {MODELS_DIR})")
+    ap.add_argument("--precision", choices=["fp32", "fp16", "int8", "all"], default="fp32", help="Precision variant to fetch")
     ap.add_argument("--force", action="store_true", help="Re-download even if checksum matches")
     args = ap.parse_args()
 
     try:
-        ensure_models(args.repo, args.tag, args.dir, force=args.force)
+        ensure_models(repo=args.repo, tag=args.tag, models_dir=args.dir, force=args.force, precision=args.precision)
     except Exception as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
