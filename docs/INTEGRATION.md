@@ -18,7 +18,7 @@ uv run python scripts/download_models.py --precision fp16  # 99 MB, same accurac
 uv run python scripts/download_models.py --precision int8  # 57 MB, ~2x faster CPU
 uv run python scripts/download_models.py --fused --precision all   # single-file fas_hybrid*.onnx + YuNet
 
-uv run pytest tests/ -v                                     # 61 tests
+uv run pytest tests/ -v                                     # 64 tests
 ```
 
 YuNet, MiniFASNet V1SE/V2 and `anti-spoof-mn3` are committed in `models/`. To use FP16/INT8 split models,

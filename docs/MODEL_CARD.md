@@ -157,7 +157,7 @@ to ~0.02 depending on its batch-mates. Use `N = 1` or a fixed batch if you need 
 
 ### SDK result (`FASHybrid.predict`)
 
-```json
+```jsonc
 {
   "verdict": "LIVE",                 // LIVE | SPOOF | UNCERTAIN
   "is_live": true,

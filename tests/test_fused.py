@@ -135,3 +135,20 @@ def test_metadata_readable_without_sdk():
     spec = json.loads(meta["fas.spec"])
     assert meta["fas.version"] == spec["version"]
     assert set(spec["inputs"]) == {"crop_s15", "crop_s25", "crop_s40"}
+
+
+def test_examples_quickstart_and_verification_flow(fas, sample_face_image, blank_image, monkeypatch):
+    sys.path.insert(0, str(ROOT / "examples"))
+    import face_verification as fv
+    from quickstart import annotate
+
+    r = fas.predict(sample_face_image)
+    out = annotate(sample_face_image, r)
+    assert out.shape == sample_face_image.shape and not np.array_equal(out, sample_face_image)
+    assert fv.verify(fas, [blank_image], blank_image)["decision"] == "RETRY"
+    assert fv.verify(fas, [blank_image], blank_image, attempt=fv.MAX_ATTEMPTS)["decision"] == "MANUAL_REVIEW"
+    monkeypatch.setattr(fv, "match_faces", lambda img, face, ref: (True, 0.81))
+    monkeypatch.setattr(fas, "predict", lambda *a, **k: {**r, "verdict": "LIVE", "spoof_prob": 0.05, "face": r["face"]})
+    assert fv.verify(fas, [sample_face_image], sample_face_image)["decision"] == "ACCEPT"
+    monkeypatch.setattr(fas, "predict", lambda *a, **k: {**r, "verdict": "SPOOF", "spoof_prob": 0.97})
+    assert fv.verify(fas, [sample_face_image], sample_face_image)["decision"] == "REJECT"

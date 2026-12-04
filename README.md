@@ -1,50 +1,121 @@
 # FAS Hybrid — Plug & Play Face Anti-Spoofing
 
 **One ONNX file that tells you whether the face in front of the camera is a real person or a presentation attack**
-(printed photo, screen replay, cut-out, paper mask, 3D mask). Built to sit in front of 1:1 face verification in
-eKYC and login flows. CPU-only, no PyTorch, ~100–150 ms per frame end-to-end on a laptop CPU.
+(printed photo, screen replay, cut-out, paper mask, 3D mask). It sits in front of face verification in eKYC and
+face-login flows. CPU-only, no PyTorch, ~100–150 ms per frame end-to-end on a laptop CPU.
+
+![fas.predict on real test images](docs/assets/usage_gallery.png)
 
 - **Test AUC 0.972 / EER 7.8 %** per frame on 16,914 untouched test frames from 12 datasets; **AUC 0.989 / EER 5.7 %** on real multi-frame videos.
-- **Paper-mask bypass 79.5 % → 2.9 %** (zero-shot) and **3D-mask bypass 60.2 % → 18.8 %** vs. the open-source baseline ensemble.
-- **101 MB** FP16 model (59 MB INT8). Thresholds, calibration and quality-gate defaults are embedded in the file.
-- Evaluated per **ISO/IEC 30107-3** (APCER / BPCER / EER), with calibration and thresholds frozen on dev before testing.
-
-Under the hood: ConvNeXt-Tiny (1.5× face) + DINOv2-Small (2.5×) + MiniFASNet V1SE (4.0×), Platt-calibrated and logit-stacked.
+- **Paper-mask bypass 79.5 % → 2.9 %** (never seen in training) and **3D-mask bypass 60.2 % → 18.8 %** vs. the open-source baseline ensemble.
+- **101 MB** FP16 model (59 MB INT8). Thresholds and calibration are embedded in the file.
 
 ---
 
-## Quickstart
+## How It Works
+
+![What the model sees and what you get back](docs/assets/usage_pipeline.png)
+
+1. **You pass the full camera frame.** The SDK finds the face with the bundled YuNet detector and checks quality (size, blur, light, pose, a second face).
+2. **It cuts three crops around the face**: 1.5× (skin texture), 2.5× (head outline, mask edges) and 4.0× (screen bezels, paper edges, hands).
+3. **`fas_hybrid.onnx` scores all three at once** and returns a calibrated `spoof_prob`. The SDK turns it into `LIVE`, `SPOOF` or `UNCERTAIN`.
+
+## How to Use
+
+### Step 1: Get the files
 
 ```bash
-uv run python scripts/download_models.py --fused --precision fp16   # fas_hybrid_fp16.onnx + YuNet detector
-pip install numpy opencv-python-headless onnxruntime                 # in your service
-cp sdk/python/fas_hybrid.py <your-service>/                          # one file, no other dependencies
+git clone https://github.com/szyxxx/fas-service.git && cd fas-service
+uv run python scripts/download_models.py --fused --precision fp16   # -> models/fas_hybrid_fp16.onnx + YuNet
 ```
+
+In your own service you only need two model files, one Python file and three packages:
+
+```text
+models/fas_hybrid_fp16.onnx                  # the model (101 MB)
+models/face_detection_yunet_2023mar.onnx     # face detector (0.2 MB)
+sdk/python/fas_hybrid.py                     # pip install numpy opencv-python-headless onnxruntime
+```
+
+### Step 2: Try it on an image
+
+```bash
+python examples/quickstart.py selfie.jpg                # prints the result, saves selfie_fas.jpg with the verdict drawn on it
+python examples/quickstart.py f1.jpg f2.jpg f3.jpg      # several frames of one person -> video mode
+```
+
+### Step 3: Call it from your code
 
 ```python
 import cv2
 from fas_hybrid import FASHybrid
 
+# load once at startup (thread-safe, reuse for every request)
 fas = FASHybrid("models/fas_hybrid_fp16.onnx", "models/face_detection_yunet_2023mar.onnx", mode="balanced")
 
-r = fas.predict(cv2.imread("selfie.jpg"))   # full camera frame, BGR
-r["verdict"]      # "LIVE" | "SPOOF" | "UNCERTAIN"
-r["spoof_prob"]   # 0..1, higher = more likely an attack
-r["reasons"]      # why there is no score, e.g. ["too_blurry"], ["multi_face"], ["no_face"]
-
-v = fas.predict_frames(frames_bgr)          # 2–16 frames of one person: more robust, own thresholds
+result = fas.predict(cv2.imread("selfie.jpg"))   # full camera frame, BGR, as OpenCV loads it
+print(result["verdict"], result["spoof_prob"])   # LIVE 0.0314
 ```
 
-Accept the user only if face verification **matches** and the verdict is **`LIVE`**. Treat `UNCERTAIN` as "ask to retry".
+What `result` contains (real output for the genuine user above, trimmed):
 
-## The Model
+```jsonc
+{
+  "verdict": "LIVE",                 // LIVE | SPOOF | UNCERTAIN
+  "is_live": true,
+  "spoof_prob": 0.0314,              // 0..1, higher = more likely an attack; null if not scored
+  "confidence": 0.9686,
+  "threshold": 0.3921, "margin": 0.08, "mode": "balanced",
+  "reasons": [],                     // why it was not scored, e.g. ["too_blurry"], ["multi_face"], ["no_face"]
+  "face": {"x": 306.3, "y": 486.3, "w": 503.0, "h": 692.0, "score": 0.93},
+  "quality": {"passed": true, "sharpness": 629.8, "brightness": 129.3, "roll_deg": 0.7, "yaw_ratio": 0.03, "n_faces": 1},
+  "attack_probs": {"live": 0.957, "replay": 0.012, "print": 0.007, "print_cut": 0.007, "paper_mask": 0.008, "mask3d": 0.010}
+}
+```
 
-| File | Size | CPU latency (B=1) | Use when |
-| :--- | :---: | :---: | :--- |
-| `fas_hybrid_fp16.onnx` **(recommended)** | 101 MB | 102 ms | Default: same accuracy as FP32 |
-| `fas_hybrid_int8.onnx` | 59 MB | 51 ms | CPU-bound or edge; 0.8 % of verdicts differ from FP32 |
-| `fas_hybrid.onnx` (FP32) | 200 MB | 107 ms | Reference |
-| `face_detection_yunet_2023mar.onnx` | 0.2 MB | — | Required face detector (defines the face box the crops use) |
+### Step 4: Act on the verdict
+
+| `verdict` | Meaning | What your app should do |
+| :--- | :--- | :--- |
+| `LIVE` | `spoof_prob ≤ 0.3121` | Continue to face matching |
+| `SPOOF` | `spoof_prob ≥ 0.4721` | Reject and log it as an attack attempt |
+| `UNCERTAIN` with `reasons` | Bad capture, not scored | Ask to retry with a hint: `too_dark` → "improve lighting", `multi_face` → "only you in the frame", ... |
+| `UNCERTAIN`, empty `reasons` | Borderline score (0.3121–0.4721) | Ask to retry; after 2–3 tries send to manual review |
+
+Values are for `mode="balanced"`. Use `strict_security` to block more attacks or `ekyc_convenience` to reject fewer genuine users.
+
+### Step 5: Put it in front of face verification
+
+```mermaid
+flowchart LR
+    CAM["Camera frames<br/>(full resolution)"] --> FAS["fas.predict_frames(frames)"]
+    FAS -->|SPOOF| REJ["Reject + log attack"]
+    FAS -->|UNCERTAIN| RETRY["Ask user to retry<br/>(message from reasons)"]
+    FAS -->|LIVE| MATCH["Your face matcher<br/>same frame, same face box"]
+    MATCH -->|match| OK["Accept"]
+    MATCH -->|no match| REJ2["Reject"]
+```
+
+Check liveness **on the same frames you match on**, and accept only when the verdict is `LIVE` **and** the face matches.
+[`examples/face_verification.py`](examples/face_verification.py) implements this flow with retry messages and a manual-review fallback; plug your matcher into `match_faces()`.
+
+### Video and webcam
+
+Scoring 2–16 frames from one capture (e.g. 8 frames over 1 s) is more robust than a single photo:
+
+```python
+result = fas.predict_frames(frames_bgr)   # same result format, plus per-frame details; uses video thresholds
+```
+
+```bash
+python examples/webcam.py                                    # live demo with the verdict drawn on the stream
+python examples/webcam.py --source clip.mp4 --save out.mp4 --no-show
+```
+
+### Not using Python?
+
+Run the ONNX file with any ONNX Runtime binding (Go, Java/Kotlin, C#, C++, Node, ...) and port the crop, quality and
+threshold logic (~80 lines) from the [exact spec](docs/MODEL_CARD.md#3-input-specification):
 
 | Input | Shape | What it is (cut from the full frame around the YuNet face box) |
 | :--- | :--- | :--- |
@@ -59,15 +130,16 @@ Accept the user only if face verification **matches** and the verdict is **`LIVE
 | `model_logits` | `[N,3]` | per-backbone calibrated scores (diagnostics) |
 | `attack_probs` | `[N,6]` | live / replay / print / print_cut / paper_mask / mask3d (analytics only) |
 
-Decision with the `balanced` mode: `spoof_prob ≥ 0.4721` → SPOOF, `≤ 0.3121` → LIVE, otherwise UNCERTAIN
-(threshold 0.3921 ± 0.08; video threshold 0.2756). `strict_security` and `ekyc_convenience` modes are also built in.
+## Model Files
 
-Porting to Go, Kotlin, Java, C++ or another language: reimplement the crop, quality and threshold logic (~80 lines)
-from the [exact spec](docs/MODEL_CARD.md#3-input-specification) and run the file with any ONNX Runtime ≥ 1.14.
+| File | Size | CPU latency (B=1) | Use when |
+| :--- | :---: | :---: | :--- |
+| `fas_hybrid_fp16.onnx` **(recommended)** | 101 MB | 102 ms | Default: same accuracy as FP32 |
+| `fas_hybrid_int8.onnx` | 59 MB | 51 ms | CPU-bound or edge; 0.8 % of verdicts differ from FP32 |
+| `fas_hybrid.onnx` (FP32) | 200 MB | 107 ms | Reference |
+| `face_detection_yunet_2023mar.onnx` | 0.2 MB | — | Required face detector (defines the face box the crops use) |
 
 ## Performance
-
-![Attack acceptance rate per attack type](reports/figures/optimized_attack_apcer.png)
 
 | Attack (test) | Frames | Accepted as live (APCER) at test EER threshold | Video, `balanced` |
 | :--- | :---: | :---: | :---: |
@@ -98,6 +170,7 @@ All limitations: [MODEL_CARD.md §8](docs/MODEL_CARD.md#8-limitations--known-wea
 | Document | For |
 | :--- | :--- |
 | [docs/MODEL_CARD.md](docs/MODEL_CARD.md) | Integrators: exact I/O contract, crop formulas, result schema, thresholds, performance, limitations |
+| [examples/](examples/) | `quickstart.py` (one image → annotated result), `face_verification.py` (full flow), `webcam.py` (live demo) |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Running the REST service or the full Python package |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Before/after results, cross-domain tests, visual examples, comparison with other approaches |
 | [docs/TRAINING.md](docs/TRAINING.md) | Design, training, export and calibration from scratch; repository layout |

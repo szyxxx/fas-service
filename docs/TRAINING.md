@@ -93,6 +93,7 @@ fas-service/
 │   ├── pipeline.py                      # FASPipeline orchestration, logit stacking, video pooling
 │   └── schemas.py                       # Request/response & quality schemas
 ├── sdk/python/fas_hybrid.py             # Standalone reference integration for the single-file model
+├── examples/                            # quickstart.py, face_verification.py, webcam.py
 ├── scripts/
 │   ├── download_models.py               # Fetches & SHA-256 verifies Release v1.0.0 ONNX weights (FP32/FP16/INT8, split or --fused)
 │   ├── export_fused_onnx.py             # Fuses hybrid_ens + calibration into one ONNX (fas_hybrid*.onnx)
@@ -103,8 +104,9 @@ fas-service/
 │   ├── export_onnx.py                   # LoRA merge + dynamic-batch ONNX exporter (FP32/FP16/INT8) & parity verifier
 │   ├── calibrate_ensemble.py            # Dev-only Platt + logit stacker + untouched test evaluator
 │   ├── generate_readme_charts.py        # Benchmark figure generator
+│   ├── generate_usage_figures.py        # README usage figures (docs/assets/) from the shipped model
 │   └── generate_visual_showcase.py      # Landmark, multi-scale & Before/After showcase generator
-├── tests/                               # 61 automated unit & integration tests
+├── tests/                               # 64 automated unit & integration tests
 │   ├── conftest.py
 │   ├── test_pipeline.py
 │   ├── test_fused.py                    # Single-file model contract + parity with FASPipeline
