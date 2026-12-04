@@ -7,6 +7,7 @@ Usage:
     uv run python scripts/download_models.py --precision int8
     uv run python scripts/download_models.py --precision all
     uv run python scripts/download_models.py --force
+    uv run python scripts/download_models.py --fused --precision fp16   # single-file model (docs/MODEL_CARD.md)
 """
 from __future__ import annotations
 
@@ -38,6 +39,15 @@ MODEL_VARIANTS: dict[str, dict[str, str]] = {
         "fas_convnext_tiny_s15_int8.onnx": "69389365db178ef6b4d307a27085f332a066cd6b7d88b4db406f8c12ba4f6141",
         "fas_dinov2_s_s25_int8.onnx": "b6c84af8e76a962dfd869aaa19a26b8710c451df2e7c2b96d841aa69521db763",
     },
+}
+
+# Single-file models (scripts/export_fused_onnx.py): whole hybrid_ens + calibration in one ONNX,
+# plus the YuNet detector whose box convention the crops depend on (also committed in models/).
+YUNET = {"face_detection_yunet_2023mar.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"}
+FUSED_VARIANTS: dict[str, dict[str, str]] = {
+    "fp32": {"fas_hybrid.onnx": "ef1382235355936fc741b0202765610e52be72bbf1826794ade03398f0f8abff", **YUNET},
+    "fp16": {"fas_hybrid_fp16.onnx": "2efc1cb286738680ce6c50f59c849d1f435b1fce980d651c55934da867adaa48", **YUNET},
+    "int8": {"fas_hybrid_int8.onnx": "0f4aaaf7930f6772cb1a1a92fa83d9da52dc9455c39fbf1eb5f44bebea8fdfa1", **YUNET},
 }
 
 # Backwards-compatible mapping for default FP32 models
@@ -102,15 +112,16 @@ def _download_with_urllib(repo: str, tag: str, filename: str, dest_path: Path) -
         raise
 
 
-def _selected_models(precision: str) -> dict[str, str]:
+def _selected_models(precision: str, fused: bool = False) -> dict[str, str]:
+    table = FUSED_VARIANTS if fused else MODEL_VARIANTS
     if precision == "all":
         merged: dict[str, str] = {}
         for variant in ("fp32", "fp16", "int8"):
-            merged.update(MODEL_VARIANTS[variant])
+            merged.update(table[variant])
         return merged
-    if precision not in MODEL_VARIANTS:
+    if precision not in table:
         raise ValueError(f"Unsupported precision {precision!r}; expected one of fp32, fp16, int8, all")
-    return dict(MODEL_VARIANTS[precision])
+    return dict(table[precision])
 
 
 def ensure_models(
@@ -119,9 +130,10 @@ def ensure_models(
     models_dir: Path = MODELS_DIR,
     force: bool = False,
     precision: str = "fp32",
+    fused: bool = False,
 ) -> list[Path]:
     models_dir.mkdir(parents=True, exist_ok=True)
-    targets = _selected_models(precision)
+    targets = _selected_models(precision, fused)
     resolved: list[Path] = []
 
     for filename, expected_sha in targets.items():
@@ -158,11 +170,12 @@ def main() -> int:
     ap.add_argument("--tag", default=TAG, help=f"Release tag (default: {TAG})")
     ap.add_argument("--dir", "--models-dir", dest="dir", type=Path, default=MODELS_DIR, help=f"Target models dir (default: {MODELS_DIR})")
     ap.add_argument("--precision", choices=["fp32", "fp16", "int8", "all"], default="fp32", help="Precision variant to fetch")
+    ap.add_argument("--fused", action="store_true", help="Fetch the single-file model fas_hybrid*.onnx instead of the 2 split models")
     ap.add_argument("--force", action="store_true", help="Re-download even if checksum matches")
     args = ap.parse_args()
 
     try:
-        ensure_models(repo=args.repo, tag=args.tag, models_dir=args.dir, force=args.force, precision=args.precision)
+        ensure_models(repo=args.repo, tag=args.tag, models_dir=args.dir, force=args.force, precision=args.precision, fused=args.fused)
     except Exception as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1

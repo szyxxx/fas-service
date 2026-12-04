@@ -1,0 +1,45 @@
+{
+  "split": "dev",
+  "n_images_decoded": 127,
+  "datasets": {
+    "casia": 40,
+    "lcc": 40,
+    "secondlife": 40,
+    "axon_fas": 7
+  },
+  "precisions": {
+    "fp32": {
+      "reference": "FASPipeline with fas_convnext_tiny_s15.onnx + fas_dinov2_s_s25.onnx + MiniFASNet V1SE",
+      "n_images_scored": 127,
+      "max_abs_spoof_prob_diff": 1.0998907706838423e-07,
+      "mean_abs_spoof_prob_diff": 2.5133805305904982e-08,
+      "max_abs_attack_prob_diff": 1.5363887728714332e-07,
+      "verdict_mismatch_no_quality_gate": 0,
+      "verdict_mismatch_with_quality_gate": 0,
+      "video_8_frames_abs_spoof_prob_diff": 2.2347377504061683e-08,
+      "video_verdict_match": true
+    },
+    "fp16": {
+      "reference": "FASPipeline with fas_convnext_tiny_s15_fp16.onnx + fas_dinov2_s_s25_fp16.onnx + MiniFASNet V1SE",
+      "n_images_scored": 127,
+      "max_abs_spoof_prob_diff": 8.775166471242102e-08,
+      "mean_abs_spoof_prob_diff": 2.5110060381093054e-08,
+      "max_abs_attack_prob_diff": 1.2661989212681135e-07,
+      "verdict_mismatch_no_quality_gate": 0,
+      "verdict_mismatch_with_quality_gate": 0,
+      "video_8_frames_abs_spoof_prob_diff": 1.223107434777937e-09,
+      "video_verdict_match": true
+    },
+    "int8": {
+      "reference": "FASPipeline with fas_convnext_tiny_s15_int8.onnx + fas_dinov2_s_s25_int8.onnx + MiniFASNet V1SE",
+      "n_images_scored": 127,
+      "max_abs_spoof_prob_diff": 9.828790048516112e-08,
+      "mean_abs_spoof_prob_diff": 2.608036126671827e-08,
+      "max_abs_attack_prob_diff": 1.516771873655287e-07,
+      "verdict_mismatch_no_quality_gate": 0,
+      "verdict_mismatch_with_quality_gate": 0,
+      "video_8_frames_abs_spoof_prob_diff": 4.658012170422055e-10,
+      "video_verdict_match": true
+    }
+  }
+}

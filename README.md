@@ -6,6 +6,44 @@ It combines three complementary model families and spatial scales (**ConvNeXt-Ti
 
 ---
 
+## Plug & Play: One ONNX File
+
+The whole calibrated ensemble ships as **one self-contained ONNX file**: three backbones, input normalisation, Platt calibration, logit stacking and the attack-type head, with thresholds embedded in its metadata. Feed three `uint8` RGB face crops, get `spoof_prob`.
+
+| File | Size | CPU latency (graph, B=1) | Test AUC / EER (frame) | Use when |
+| :--- | :---: | :---: | :---: | :--- |
+| `fas_hybrid_fp16.onnx` **(recommended)** | 101 MB | 102 ms | 0.9723 / 7.8 % | Default: same accuracy as FP32, half the size |
+| `fas_hybrid_int8.onnx` | 59 MB | 51 ms | dev ΔAUC −0.001 | CPU-bound / edge, after checking on your data |
+| `fas_hybrid.onnx` (FP32) | 200 MB | 107 ms | 0.9723 / 7.8 % | Reference |
+
+```bash
+uv run python scripts/download_models.py --fused --precision fp16   # fas_hybrid_fp16.onnx + YuNet detector
+```
+
+```python
+from fas_hybrid import FASHybrid            # sdk/python/fas_hybrid.py: one file, numpy + opencv + onnxruntime
+fas = FASHybrid("models/fas_hybrid_fp16.onnx", "models/face_detection_yunet_2023mar.onnx", mode="balanced")
+r = fas.predict(frame_bgr)                   # {"verdict": "LIVE" | "SPOOF" | "UNCERTAIN", "spoof_prob": ..., "reasons": [...], ...}
+v = fas.predict_frames(frames_bgr)           # 2–16 frames of one subject, video thresholds
+```
+
+| Input | Shape / dtype | How to make it (from the full camera frame + YuNet face box) |
+| :--- | :--- | :--- |
+| `crop_s15` | `[N,224,224,3]` uint8 RGB | square crop, 1.5 × max(w,h), face-centred, black padding |
+| `crop_s25` | `[N,224,224,3]` uint8 RGB | square crop, 2.5 × max(w,h), face-centred, black padding |
+| `crop_s40` | `[N,80,80,3]` uint8 RGB | 4.0 × box, shifted to stay inside the image (Silent-Face), resized to 80×80 |
+
+| Output | Shape | Meaning |
+| :--- | :--- | :--- |
+| `spoof_prob` | `[N]` | calibrated p(spoof); `≥ thr+0.08` SPOOF, `≤ thr−0.08` LIVE, else UNCERTAIN (`balanced` thr: 0.3921 frame, 0.2756 video) |
+| `spoof_logit` | `[N]` | logit of `spoof_prob` |
+| `model_logits` | `[N,3]` | calibrated per-model logits (ConvNeXt, DINOv2, MiniFASNet) |
+| `attack_probs` | `[N,6]` | live / replay / print / print_cut / paper_mask / mask3d (auxiliary only) |
+
+**Full integration spec, exact crop formulas, result schema, operating modes, performance tables and limitations: [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md).** The single file is numerically identical to the evaluated pipeline (max |Δp| ≤ 1.1e-7, 0 verdict changes on 127 dev images for all three precisions; [`reports/fused_parity.json`](reports/fused_parity.json), `scripts/verify_fused_parity.py`).
+
+---
+
 ## Why `fas-service`? Key Advantages
 
 | Capability | What Was Built & Why It Matters |
@@ -162,8 +200,9 @@ uv run python scripts/download_models.py                 # default FP32 (198.06 
 uv run python scripts/download_models.py --precision fp16  # 50% smaller (99.41 MB), lossless accuracy
 uv run python scripts/download_models.py --precision int8  # 71% smaller (57.23 MB), ~2x faster CPU
 uv run python scripts/download_models.py --precision all   # fetch & verify all 6 ONNX variants
+uv run python scripts/download_models.py --fused --precision all  # single-file fas_hybrid{,_fp16,_int8}.onnx
 
-# Run full automated test suite (46 tests: pipeline, quality gate, video, API, auth, config, quantized ONNX)
+# Run full automated test suite (61 tests: pipeline, quality gate, video, API, auth, config, quantized + single-file ONNX)
 uv run pytest tests/ -v
 ```
 
@@ -181,12 +220,13 @@ Measured on a **500-frame stratified `dev` benchmark** (`100` frames/group acros
 - **Drop-in `config.yaml` swap**: Existing Platt calibration (`temperature`, `bias`) and stacking weights remain compatible without recalibration—simply point `path:` to `_fp16.onnx` or `_int8.onnx`:
 
 ```yaml
-ensemble:
-  models:
-    fas_convnext_tiny_s15:
-      path: models/fas_convnext_tiny_s15_fp16.onnx  # or _int8.onnx
-    fas_dinov2_s_s25:
-      path: models/fas_dinov2_s_s25_fp16.onnx       # or _int8.onnx
+pad_models:
+  - name: fas_convnext_tiny_s15
+    path: "models/fas_convnext_tiny_s15_fp16.onnx"   # or _int8.onnx
+    # ...keep temperature / bias / weight unchanged
+  - name: fas_dinov2_s_s25
+    path: "models/fas_dinov2_s_s25_fp16.onnx"        # or _int8.onnx
+    # ...
 ```
 
 To regenerate all three precision variants locally from checkpoints:
@@ -194,6 +234,7 @@ To regenerate all three precision variants locally from checkpoints:
 ```bash
 uv run python scripts/export_onnx.py reports/runs/fas_convnext_tiny_s15/best.pt models/fas_convnext_tiny_s15.onnx --precision all
 uv run python scripts/export_onnx.py reports/runs/fas_dinov2_s_s25/best.pt models/fas_dinov2_s_s25.onnx --precision all
+uv run python scripts/export_fused_onnx.py   # fuse split models + config.yaml calibration -> models/fas_hybrid{,_fp16,_int8}.onnx
 ```
 
 ### 2. Start the REST API Microservice
@@ -207,7 +248,11 @@ uv run fas-service
 
 ## Integration Guide
 
-### Option 1: In-Process Python SDK (Recommended for Face Verification Services)
+### Option 0: Single-File Model + `sdk/python/fas_hybrid.py` (Plug & Play)
+
+See [Plug & Play: One ONNX File](#plug--play-one-onnx-file) and [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md). Copy one Python file (or port its ~80 lines of crop/quality/threshold logic) into your service; no `fas_service` package, PyTorch or config file needed.
+
+### Option 1: In-Process Python SDK (Full Service Package)
 
 ```python
 import cv2
@@ -375,8 +420,11 @@ fas-service/
 │   ├── pad_models.py                    # TimmONNX (dynamic batch), MiniFASNet, AntiSpoofMN3
 │   ├── pipeline.py                      # FASPipeline orchestration, logit stacking, video pooling
 │   └── schemas.py                       # Request/response & quality schemas
+├── sdk/python/fas_hybrid.py             # Standalone reference integration for the single-file model
 ├── scripts/
-│   ├── download_models.py               # Fetches & SHA-256 verifies Release v1.0.0 ONNX weights (FP32/FP16/INT8)
+│   ├── download_models.py               # Fetches & SHA-256 verifies Release v1.0.0 ONNX weights (FP32/FP16/INT8, split or --fused)
+│   ├── export_fused_onnx.py             # Fuses hybrid_ens + calibration into one ONNX (fas_hybrid*.onnx)
+│   ├── verify_fused_parity.py           # Single-file model + SDK vs FASPipeline on dev images -> reports/fused_parity.json
 │   ├── prep_data.py                     # Unified dataset preprocessor & face crop cache
 │   ├── build_index.py                   # Leak-free subject-disjoint split builder
 │   ├── train.py                         # Multi-task + Patch + SSDG-SupCon + MixStyle/LoRA trainer
@@ -384,16 +432,20 @@ fas-service/
 │   ├── calibrate_ensemble.py            # Dev-only Platt + logit stacker + untouched test evaluator
 │   ├── generate_readme_charts.py        # Benchmark figure generator
 │   └── generate_visual_showcase.py      # Landmark, multi-scale & Before/After showcase generator
-├── tests/                               # 46 automated unit & integration tests
+├── tests/                               # 61 automated unit & integration tests
 │   ├── conftest.py
 │   ├── test_pipeline.py
+│   ├── test_fused.py                    # Single-file model contract + parity with FASPipeline
 │   └── test_api.py
-├── docs/                                # SRS (IEEE 830), PRD, and architecture reports
+├── docs/
+│   ├── MODEL_CARD.md                    # Integration spec (I/O, crops, thresholds), performance, limitations
+│   └── ...                              # SRS (IEEE 830), PRD, and architecture reports
 └── reports/
     ├── optimized_results.md             # Full Before-vs-After benchmark report
     ├── calibration.json                 # Fitted Platt parameters, weights & operating points
     ├── optimized_eval.json              # Detailed JSON evaluation across all subsets & attacks
     ├── quantization_benchmark.json      # 500-frame dev FP32 vs FP16 vs INT8 size, latency & accuracy benchmark
+    ├── fused_parity.json                # Single-file model vs split pipeline parity (all precisions)
     ├── baseline_* / ensemble_search.json
     └── figures/                         # Benchmark & architecture visuals
 ```
