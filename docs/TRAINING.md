@@ -105,6 +105,7 @@ fas-service/
 │   ├── calibrate_ensemble.py            # Dev-only Platt + logit stacker + untouched test evaluator
 │   ├── generate_readme_charts.py        # Benchmark figure generator
 │   ├── generate_usage_figures.py        # README usage figures (docs/assets/) from the shipped model
+│   ├── benchmark_compare.py             # 9-model head-to-head on the test split -> reports/benchmark_compare.json
 │   └── generate_visual_showcase.py      # Landmark, multi-scale & Before/After showcase generator
 ├── tests/                               # 64 automated unit & integration tests
 │   ├── conftest.py

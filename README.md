@@ -141,21 +141,31 @@ threshold logic (~80 lines) from the [exact spec](docs/MODEL_CARD.md#3-input-spe
 
 ## Performance
 
-| Attack (test) | Frames | Accepted as live (APCER) at test EER threshold | Video, `balanced` |
-| :--- | :---: | :---: | :---: |
-| Printed photo | 2,591 | **0.0 %** | 0.0 % |
-| Screen replay | 1,048 | **1.8 %** | 3.6 % |
-| Print cut-out | 716 | **3.2 %** | 1.9 % |
-| Paper mask *(never seen in training)* | 585 | **2.9 %** | 2.0 % |
-| 3D mask / mannequin | 266 | **18.8 %** | 8.9 % |
+How many attacks each model lets through when all of them reject the same 5 % of genuine users (APCER at BPCER = 5 %,
+16,914 untouched test frames, lower is better):
+
+| Attack (test) | Frames | Best open-source model¹ | Previous production ensemble² | **fas_hybrid** |
+| :--- | :---: | :---: | :---: | :---: |
+| Printed photo | 2,591 | 5.0 % | 5.4 % | **0.0 %** |
+| Print cut-out | 716 | 25.4 % | 23.2 % | **3.8 %** |
+| Screen replay | 1,048 | 16.8 % | 14.9 % | **2.3 %** |
+| Replay/print mix | 447 | 28.6 % | 35.6 % | **4.3 %** |
+| Paper mask *(not in training)* | 585 | 57.1 % | 93.0 % | **5.8 %** |
+| 3D / silicone mask | 266 | 65.4 % | 93.6 % | **21.8 %** |
+| Unlabelled spoof (CelebA-Spoof, SecondLife) | 3,502 | 23.4 % | 55.1 % | **18.6 %** |
+| **All attacks** | 9,155 | 33.3 % | 36.5 % | **8.9 %** |
+
+¹ Best of MiniFASNet V2, MiniFASNet V1SE (Silent-Face) and OpenVINO anti-spoof-mn3, chosen per row. ² MiniFAS V2 + V1SE + MN3 averaged.
+
+![Attack species heatmap](reports/figures/bench_species_heatmap.png)
 
 The single file gives the same scores as the evaluated pipeline (max |Δp| ≤ 1.1e-7, 0 verdict changes; [`reports/fused_parity.json`](reports/fused_parity.json)).
-Per-dataset results, operating points and latency: [MODEL_CARD.md §6](docs/MODEL_CARD.md#6-performance) · full study: [BENCHMARKS.md](docs/BENCHMARKS.md).
+**Full comparison of 9 models on 14 attack species, unseen cameras, video, size and speed, including where fas_hybrid is not the best: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).**
 
 ## Limitations
 
 - **New cameras need recalibration.** On webcams and phones absent from training, the default thresholds reject about 63 % of genuine users. Run in shadow mode on your own devices first and refit the thresholds ([checklist](docs/MODEL_CARD.md#9-deployment-checklist)).
-- **3D masks** remain the hardest attack (18.8 % frame / 8.9 % video acceptance).
+- **3D and silicone masks** remain the hardest attacks (21.8 % accepted at BPCER 5 %; silicone alone 38.7 %).
 - **Physical attacks only.** It does not detect virtual cameras, stream injection or deepfakes. Pair it with capture-integrity checks in your app.
 
 All limitations: [MODEL_CARD.md §8](docs/MODEL_CARD.md#8-limitations--known-weaknesses).
@@ -172,7 +182,7 @@ All limitations: [MODEL_CARD.md §8](docs/MODEL_CARD.md#8-limitations--known-wea
 | [docs/MODEL_CARD.md](docs/MODEL_CARD.md) | Integrators: exact I/O contract, crop formulas, result schema, thresholds, performance, limitations |
 | [examples/](examples/) | `quickstart.py` (one image → annotated result), `face_verification.py` (full flow), `webcam.py` (live demo) |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Running the REST service or the full Python package |
-| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Before/after results, cross-domain tests, visual examples, comparison with other approaches |
+| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Head-to-head vs. 8 other models: 7 attack types, 14 attack species, unseen cameras, video, size & speed |
 | [docs/TRAINING.md](docs/TRAINING.md) | Design, training, export and calibration from scratch; repository layout |
 | [reports/optimized_results.md](reports/optimized_results.md) | Full evaluation report (per dataset, per attack, confidence intervals) |
 
