@@ -104,9 +104,8 @@ fas-service/
 │   ├── export_onnx.py                   # LoRA merge + dynamic-batch ONNX exporter (FP32/FP16/INT8) & parity verifier
 │   ├── calibrate_ensemble.py            # Dev-only Platt + logit stacker + untouched test evaluator
 │   ├── generate_readme_charts.py        # Benchmark figure generator
-│   ├── generate_usage_figures.py        # README usage figures (docs/assets/) from the shipped model
 │   ├── benchmark_compare.py             # 9-model head-to-head on the test split -> reports/benchmark_compare.json
-│   └── generate_visual_showcase.py      # Landmark, multi-scale & Before/After showcase generator
+│   └── generate_usage_figures.py        # Visual examples (docs/assets/, docs/EXAMPLES.md) from the shipped model
 ├── tests/                               # 64 automated unit & integration tests
 │   ├── conftest.py
 │   ├── test_pipeline.py

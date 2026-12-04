@@ -332,31 +332,19 @@ Reported for completeness. All of these come from the tables above.
 
 ## 12. Visual Examples
 
-Unlike black-box liveness scripts that emit only a raw probability, `fas-service` exposes full geometric, quality, per-model, and attack-class telemetry at every stage of the pipeline.
+All figures run the shipped `fas_hybrid_fp16.onnx` through the SDK on **typical** test frames: the frame with
+the median score of its group, not hand-picked. See [EXAMPLES.md](EXAMPLES.md) for all 7 figures with notes.
 
-### 12.1 Verbose Pipeline Anatomy (Landmarks, Multi-Scale Crops & Calibration)
+![Every attack species](assets/gallery_attacks.png)
 
-![Verbose Pipeline Anatomy](../reports/figures/visual_pipeline_anatomy.png)
+The `blocked` line under each tile compares fas_hybrid with the previous production ensemble on the whole
+species at each model's own balanced threshold (the protocol of §5, per species). Typical misses:
 
-Each image goes through four transparent, inspectable stages (reproducible via `uv run python scripts/generate_visual_showcase.py`):
+![Failure cases](assets/failure_cases.png)
 
-1. **5-Point Landmark & Quality Telemetry**: YuNet extracts the face box plus 5 facial landmarks (`right eye`, `left eye`, `nose`, `right mouth`, `left mouth`) used to compute in-plane **roll** (`roll_deg`) and horizontal **yaw** (`yaw_ratio`), alongside minimum face side, Laplacian blur sharpness, grayscale brightness, and `n_faces` count.
-2. **Concentric Multi-Scale Spatial Context**: Instead of relying on a single crop scale, `hybrid_ens` inspects **`1.5x`** (micro-texture on facial skin), **`2.5x`** (head contour & mask boundaries), and **`4.0x`** (screen bezels & paper edges).
-3. **Zero-Skew Cropping**: `ConvNeXt-Tiny` and `DINOv2-Small` receive `224×224` RGB crops via unified `context_crop()`, while `MiniFASNet V1SE` uses its native `80×80` BGR crop.
-4. **Calibrated Logit-Stacking & Attack Telemetry**: Look at Row 2 (`3D Mask Attack`): `MiniFASNet V1SE` alone (`p=0.106`) and the legacy baseline (`p=0.010`) are completely fooled, whereas `ConvNeXt 1.5x` (`0.961`) and `DINOv2 2.5x` (`0.989`) flag the mask decisively—raising `hybrid_ens` to **`p=0.963` (`SPOOF`)** while the auxiliary head identifies **`mask3d: 92.2%`**.
+How the three operating modes split genuine and attack traffic on seen cameras, NUAA and the unseen UQ cameras:
 
-### 12.2 Real Untouched Test Gallery: Legacy Baseline vs. `hybrid_ens` + Quality Gate
-
-![Real Inference Comparison: Legacy vs hybrid_ens](../reports/figures/visual_before_after_cases.png)
-
-- **Case 1 (Bona Fide Live)**: Legacy stalls in `UNCERTAIN` (`p=0.181`, false retry); `hybrid_ens` passes cleanly as **`LIVE`** (`p=0.031`, `live: 96%`).
-- **Case 2 (Zero-Shot Paper Mask on Unseen Mobile)**: Legacy accepts as `LIVE` (`p=0.131`); `hybrid_ens` catches it (**`SPOOF`, `p=0.930`**) despite zero paper-mask samples in training.
-- **Cases 3 & 4 (3D Mask & Mannequin)**: Legacy fails completely (`p=0.010` / `0.002` → `LIVE`); `hybrid_ens` catches both at **`p=0.963`** and **`p=0.982`** (`mask3d` top class `92%` / `87%`).
-- **Case 5 (Print Cutout)**: Legacy misses as `UNCERTAIN` (`p=0.185`); `hybrid_ens` rejects at **`p=0.996`** (`print_cut: 87%`).
-- **Case 6 (Multi-Face Attack)**: Legacy scores only the largest face box and ignores the second face; `fas-service` detects `n_faces=2` and blocks via **Quality Gate** (`UNCERTAIN`, `reasons=['multi_face']`).
-
-
----
+![Score distribution](assets/score_distribution.png)
 
 ---
 

@@ -283,6 +283,11 @@ rates. Defaults (also in `fas.spec.quality_gate`): min face side 64 px · Laplac
 128×128 gray face · mean luminance 25–240 · roll ≤ 35° · yaw ratio ≤ 0.65 (nose offset / eye distance from
 YuNet landmarks) · reject when a second face ≥ 25 % of the main face's area is present.
 
+Every reason with a real or labelled-synthetic example and its retry message:
+[`assets/quality_gate.png`](assets/quality_gate.png). **Roll caveat:** YuNet's landmarks do not follow strong
+in-plane rotation (a face rotated 40–70° is reported at 0–26° roll), so `excessive_roll` rarely fires. Do not
+rely on it to reject rotated frames; if your capture UI allows rotation, check device orientation in the app.
+
 ## 8. Limitations & known weaknesses
 
 - **Domain shift (most important).** On consumer webcams / low-end phone front cameras the model never saw
@@ -294,7 +299,9 @@ YuNet landmarks) · reject when a second face ≥ 25 % of the main face's area i
 - **Passive, single-modality RGB.** No depth/IR, no challenge-response. Not designed against digital
   injection (virtual cameras, deepfake streams fed into the app): combine with device attestation and
   injection detection on the capture side.
-- **Not tested against** high-quality silicone masks, makeup/partial attacks, adversarial patches, or
+- **Silicone masks** were tested on one dataset only (119 frames, `uq_webcam`): 39 % missed at the balanced
+  threshold. Typical misses: [`assets/failure_cases.png`](assets/failure_cases.png).
+- **Not tested against** makeup/partial attacks, adversarial patches, or
   extreme capture conditions (IR-only, heavy motion blur) beyond what the quality gate rejects.
 - **Dataset mix.** `nuaa` and `celeba` dominate the test frame counts; per-dataset and video numbers are more
   representative of a phone eKYC flow than the overall averages. Small datasets have wide confidence intervals.

@@ -110,8 +110,8 @@ def rate(k, n):
     return {"k": int(k), "n": int(n), "rate": k / n if n else float("nan"), "ci95": [lo, hi]}
 
 
-def main() -> None:
-    t0 = time.time()
+def load_scores() -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """Face-detected dev+test frames and every model's frame score (same fits as the shipped models)."""
     idx = pd.read_parquet(ROOT / "data/cache/index_all.parquet")
     df = idx[(idx.face == 1) & idx.split.isin(["dev", "test"])].reset_index(drop=True)
     df["grp"] = df.dataset.map(lambda x: "ponsel" if x in ce.PONSEL else x)
@@ -135,7 +135,13 @@ def main() -> None:
         else:
             f = evj["candidates"][key]["fit"]
             score[key] = ce.logit_stack(cal, f["models"], f["weights"], f["stacking_bias"])
+    return df, score
 
+
+def main() -> None:
+    t0 = time.time()
+    df, score = load_scores()
+    evj = json.loads((REPORTS / "optimized_eval.json").read_text())
     dev = (df.split == "dev").to_numpy()
     d_test = df[~dev].reset_index(drop=True)
     y = d_test.label.to_numpy().astype(int)

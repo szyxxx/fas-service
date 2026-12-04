@@ -4,7 +4,7 @@
 (printed photo, screen replay, cut-out, paper mask, 3D mask). It sits in front of face verification in eKYC and
 face-login flows. CPU-only, no PyTorch, ~100–150 ms per frame end-to-end on a laptop CPU.
 
-![fas.predict on real test images](docs/assets/usage_gallery.png)
+![fas.predict on typical test images](docs/assets/usage_gallery.png)
 
 - **Test AUC 0.972 / EER 7.8 %** per frame on 16,914 untouched test frames from 12 datasets; **AUC 0.989 / EER 5.7 %** on real multi-frame videos.
 - **Paper-mask bypass 79.5 % → 2.9 %** (never seen in training) and **3D-mask bypass 60.2 % → 18.8 %** vs. the open-source baseline ensemble.
@@ -130,6 +130,22 @@ threshold logic (~80 lines) from the [exact spec](docs/MODEL_CARD.md#3-input-spe
 | `model_logits` | `[N,3]` | per-backbone calibrated scores (diagnostics) |
 | `attack_probs` | `[N,6]` | live / replay / print / print_cut / paper_mask / mask3d (analytics only) |
 
+## See It in Action
+
+Each example below is the test frame closest to the **median score** of its group, not a hand-picked best case
+(selection rule in [EXAMPLES.md](docs/EXAMPLES.md)). The captions show what the SDK returned for that frame.
+
+![Every attack species in the test set](docs/assets/gallery_attacks.png)
+
+| More figures ([docs/EXAMPLES.md](docs/EXAMPLES.md)) | What you see |
+| :--- | :--- |
+| [Genuine users](docs/assets/gallery_genuine.png) | One genuine user per dataset; on the 2 unseen cameras the typical user is rejected with the shipped thresholds |
+| [Quality gate](docs/assets/quality_gate.png) | Blur, darkness, distance, head turn, second person, no face → `UNCERTAIN` + retry message |
+| [Attack-type head](docs/assets/attack_types.png) | `attack_probs` for live, replay, print, print cut-out, paper mask, 3D mask |
+| [Video mode](docs/assets/video_mode.png) | `predict_frames` on real clips: per-frame scores and pooled verdict |
+| [Score distribution](docs/assets/score_distribution.png) | All 16,914 test frames and what each operating mode does with them |
+| [Failure cases](docs/assets/failure_cases.png) | Typical misses (silicone mask, unlabelled spoofs, mannequin) and a false alarm |
+
 ## Model Files
 
 | File | Size | CPU latency (B=1) | Use when |
@@ -180,6 +196,7 @@ All limitations: [MODEL_CARD.md §8](docs/MODEL_CARD.md#8-limitations--known-wea
 | Document | For |
 | :--- | :--- |
 | [docs/MODEL_CARD.md](docs/MODEL_CARD.md) | Integrators: exact I/O contract, crop formulas, result schema, thresholds, performance, limitations |
+| [docs/EXAMPLES.md](docs/EXAMPLES.md) | Visual examples: every attack species, genuine users, quality gate, video, failures |
 | [examples/](examples/) | `quickstart.py` (one image → annotated result), `face_verification.py` (full flow), `webcam.py` (live demo) |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Running the REST service or the full Python package |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Head-to-head vs. 8 other models: 7 attack types, 14 attack species, unseen cameras, video, size & speed |
